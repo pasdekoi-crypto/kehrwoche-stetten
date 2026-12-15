@@ -965,6 +965,7 @@
         let promptText = `Extrahiere aus den bereitgestellten Informationen die Müllabfuhrtermine. 
 Ordne die Müllarten strikt einem dieser Typen zu: "rest" (Restmüll), "bio" (Biotonne), "papier" (Papiertonne), "gelb" (Gelber Sack/Tonne).
 Falls kein Jahr dabei steht, nimm das aktuelle Jahr.
+Bei einem Kalender-Raster (eine Spalte pro Monat, eine Zeile pro Tag): lies JEDE Zeile einzeln und ordne die farbigen Kürzel NUR dem Datum in GENAU dieser Zeile zu. Kürzel: R2 = Restmüll, R4 = Restmüll 4-wöchentlich, B = Biotonne, P = Papiertonne, G = Gelber Sack. Gib nur Tage aus, an denen wirklich ein Kürzel steht. Erfinde keine Termine und übernimm keine Feiertage oder den Warentauschtag (WT).
 
 SEHR WICHTIG FÜR DEN NAMEN (name):
 - Für Restmüll (type: "rest") setze den Namen IMMER auf "RS2". Falls an diesem Tag im Plan zusätzlich auch "RS4" steht, nenne es "RS2 & RS4". Schreibe niemals nur 'Restmüll'.`;
@@ -1038,14 +1039,34 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
             if (!success) throw new Error("API fehlgeschlagen");
 
             const resultText = resultJson.candidates?.[0]?.content?.parts?.[0]?.text;
-            const newDates = JSON.parse(resultText);
+            const NAMES = { bio: "Biotonne", papier: "Papiertonne", gelb: "Gelbe/r Sack/Tonne" };
+            const newDates = (JSON.parse(resultText) || [])
+                .filter(i => i && /^\d{4}-\d{2}-\d{2}$/.test(i.date) && ["rest","bio","papier","gelb"].includes(i.type))
+                .map(i => ({ date: i.date, type: i.type, name: i.type === "rest" ? (/4/.test(i.name || "") ? "RS2 & RS4" : "RS2") : NAMES[i.type] }));
+            if (!newDates.length) throw new Error("Die KI hat keine Termine erkannt.");
 
-            newDates.forEach(item => { 
-                if(!trashSchedule[item.date]) trashSchedule[item.date] = []; 
-                if(!trashSchedule[item.date].some(x => x.type === item.type)) trashSchedule[item.date].push(item); 
-            });
+            // Vorschau: KI liest Kalender-Raster oft falsch (15.12.2026: 2027-Plan zu 60 % falsch) -> Admin muss bestaetigen
+            const sorted = [...new Set(newDates.map(i => i.date))].sort();
+            const from = sorted[0], to = sorted[sorted.length - 1];
+            const cnt = t => newDates.filter(i => i.type === t).length;
+            const fmtD = s => s.slice(8,10) + "." + s.slice(5,7) + "." + s.slice(0,4);
+            const probe = sorted.slice(0, 4).map(d => fmtD(d).slice(0,6) + " " + newDates.filter(i => i.date === d).map(i => i.name).join(" + ")).join("\n");
+            const ok = window.confirm(
+                `Die KI hat ${sorted.length} Abfuhrtage erkannt (${fmtD(from)} bis ${fmtD(to)}):\n` +
+                `Restmüll ${cnt("rest")} · Bio ${cnt("bio")} · Papier ${cnt("papier")} · Gelb ${cnt("gelb")}\n\n` +
+                `Erste Termine – bitte mit dem Papier-Plan vergleichen:\n${probe}\n\n` +
+                `OK = alle bisherigen Termine in diesem Zeitraum werden ERSETZT.\nAbbrechen = nichts wird gespeichert.`);
+            if (!ok) { status.innerText = "Abgebrochen – nichts gespeichert."; return; }
 
-            await setDoc(scheduleDocRef, { schedule: trashSchedule }, { merge: true });
+            // Zeitraum komplett ersetzen statt dazumischen (sonst bleiben falsche Alt-Eintraege fuer immer stehen)
+            const merged = {};
+            for (const [k, v] of Object.entries(trashSchedule)) if (k < from || k > to) merged[k] = v;
+            for (const item of newDates) {
+                if (!merged[item.date]) merged[item.date] = [];
+                if (!merged[item.date].some(x => x.type === item.type)) merged[item.date].push(item);
+            }
+            trashSchedule = merged;
+            await setDoc(scheduleDocRef, { schedule: trashSchedule });
             window.showToast("Termine gespeichert!", "success");
             window.closeUpdateModal();
         } catch(e) { 
