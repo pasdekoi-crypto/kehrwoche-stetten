@@ -111,6 +111,10 @@
                 </h3>
                 <button id="admin-update-btn" onclick="openUpdateModal()" class="hidden bg-blue-600 text-white text-[10px] font-black py-1.5 px-4 rounded-full shadow-md">SMART UPDATE</button>
             </div>
+            <div id="trash-expiry-warning" class="hidden mb-4 bg-amber-100 border border-amber-300 rounded-2xl p-3.5">
+                <p id="trash-expiry-text" class="text-xs font-black text-amber-800 leading-snug"></p>
+                <button onclick="openUpdateModal()" class="mt-2.5 bg-amber-500 text-white text-[10px] font-black py-1.5 px-4 rounded-full shadow-sm uppercase tracking-widest">Jetzt importieren</button>
+            </div>
             <ul id="upcoming-trash" class="space-y-2.5"></ul>
         </section>
 
@@ -458,6 +462,7 @@
                         if (snap.exists() && snap.data().schedule) {
                             trashSchedule = snap.data().schedule;
                             window.initApp();
+                            window.updateTrashExpiryWarning();
                         }
                     }, (err) => {
                         console.error("Schedule sync error:", err);
@@ -1083,6 +1088,30 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
         }
     };
 
+    // Admin-Warnung, wenn der Muellplan bald ausläuft (Import ist nur 1x im Jahr noetig und wird leicht vergessen)
+    const TRASH_WARN_DAYS = 28;
+    window.updateTrashExpiryWarning = () => {
+        const box = document.getElementById('trash-expiry-warning');
+        if (!box) return;
+        const isAdmin = localStorage.getItem('kehrwoche_admin') === 'true';
+        const dates = Object.keys(trashSchedule || {})
+            .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(trashSchedule[k]) && trashSchedule[k].length)
+            .sort();
+        const today = new Date(); today.setHours(0,0,0,0);
+        let daysLeft = -1, lastStr = "";
+        if (dates.length) {
+            const [y, m, d] = dates[dates.length - 1].split('-').map(Number);
+            daysLeft = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+            lastStr = `${String(d).padStart(2,'0')}.${String(m).padStart(2,'0')}.${y}`;
+        }
+        const show = isAdmin && daysLeft < TRASH_WARN_DAYS;
+        box.classList.toggle('hidden', !show);
+        if (!show) return;
+        document.getElementById('trash-expiry-text').innerText = daysLeft < 0
+            ? "⚠️ Keine Müll-Termine mehr im Kalender! Bitte den neuen Müllplan importieren."
+            : `⚠️ Müllplan läuft aus: letzter Termin am ${lastStr} (noch ${daysLeft} Tage). Bitte den neuen Plan importieren.`;
+    };
+
     window.updateApiKeyStatus = () => {
         const el = document.getElementById('apikey-status');
         if (!el) return;
@@ -1146,7 +1175,8 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
         document.getElementById('admin-reset-presence-btn').classList.toggle('hidden', !a);
         document.getElementById('admin-resident-manage').classList.toggle('hidden', !a);
         window.updateApiKeyStatus();
-        const b =document.getElementById('admin-login-btn');
+        window.updateTrashExpiryWarning();
+        const b = document.getElementById('admin-login-btn');
         b.innerText = a?"Logout Admin":"Admin";
         b.className = a?"bg-red-100 text-red-600 font-black py-2.5 px-8 rounded-full text-[10px] uppercase tracking-widest":"bg-gray-100 text-gray-400 font-black py-2.5 px-8 rounded-full text-[10px] uppercase tracking-widest";
         window.renderResidents();
