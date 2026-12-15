@@ -151,6 +151,13 @@
                     <button onclick="saveReminderHour()" class="bg-blue-600 text-white text-xs font-black px-4 py-2 rounded-xl">Speichern</button>
                     <span class="text-[10px] text-gray-400 font-bold">Uhr (0-23), am Vortag</span>
                 </div>
+                <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 mt-4">Google AI Schlüssel – PDF-Import (Admin)</p>
+                <div class="flex gap-2 items-center">
+                    <input type="password" id="admin-apikey-manage-input" placeholder="AIzaSy..." autocomplete="off" class="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-green-500">
+                    <button onclick="saveApiKey()" class="bg-blue-600 text-white text-xs font-black px-4 py-2 rounded-xl">Speichern</button>
+                </div>
+                <p id="apikey-status" class="text-[10px] text-gray-400 font-bold mt-1.5"></p>
+                <p class="text-[9px] text-gray-400 mt-1 font-medium"><a href="https://aistudio.google.com/app/apikey" target="_blank" class="underline text-blue-500">Neuen Schlüssel kostenlos erstellen</a> (wird nur auf diesem Handy gespeichert)</p>
             </div>
         </section>
 
@@ -1076,6 +1083,25 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
         }
     };
 
+    window.updateApiKeyStatus = () => {
+        const el = document.getElementById('apikey-status');
+        if (!el) return;
+        const k = localStorage.getItem('gemini_api_key');
+        el.innerText = k ? "✓ Schlüssel gespeichert (endet auf …" + k.slice(-4) + ")" : "✗ Kein Schlüssel gespeichert";
+        el.className = "text-[10px] font-bold mt-1.5 " + (k ? "text-green-600" : "text-red-500");
+    };
+
+    window.saveApiKey = () => {
+        const input = document.getElementById('admin-apikey-manage-input');
+        const v = input.value.trim();
+        if (!v) return window.showToast("Bitte Schlüssel einfügen.", "error");
+        if (!/^AIza[0-9A-Za-z_\-]{20,}$/.test(v)) return window.showToast("Das sieht nicht wie ein Google-Schlüssel aus (beginnt mit AIza).", "error");
+        localStorage.setItem('gemini_api_key', v);
+        input.value = "";
+        window.updateApiKeyStatus();
+        window.showToast("Schlüssel gespeichert!", "success");
+    };
+
     window.verifyAdminPin = async function() {
         const pw = document.getElementById('admin-pin-input').value;
         document.getElementById('admin-error-msg').classList.add('hidden');
@@ -1118,7 +1144,8 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
         document.getElementById('admin-clear-msgs-btn').classList.toggle('hidden', !a);
         document.getElementById('admin-reset-presence-btn').classList.toggle('hidden', !a);
         document.getElementById('admin-resident-manage').classList.toggle('hidden', !a);
-        const b = document.getElementById('admin-login-btn');
+        window.updateApiKeyStatus();
+        const b =document.getElementById('admin-login-btn');
         b.innerText = a?"Logout Admin":"Admin";
         b.className = a?"bg-red-100 text-red-600 font-black py-2.5 px-8 rounded-full text-[10px] uppercase tracking-widest":"bg-gray-100 text-gray-400 font-black py-2.5 px-8 rounded-full text-[10px] uppercase tracking-widest";
         window.renderResidents();
