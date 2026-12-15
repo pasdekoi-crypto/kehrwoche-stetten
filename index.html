@@ -940,9 +940,11 @@
                 status.innerText = "Fehler! Bitte trage zuerst deinen API-Schlüssel im Admin-Bereich ein.";
                 return;
             }
-            // UPDATE: Hier nutzen wir jetzt das topaktuelle gemini-2.5-flash Modell!
-            fetchUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${userKey}`;
+            // gemini-2.5-flash wurde am 1.12.2026 abgeschaltet -> neues Modell zuerst, altes nur als Reserve
+            fetchUrl = null;
         }
+        const modelUrls = isCanvasEnv ? [fetchUrl] : ["gemini-3.5-flash-lite", "gemini-2.5-flash"]
+            .map(m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(userKey)}`);
 
         if (!text.trim() && !file) return window.showToast("Datei oder Text fehlt!", "error");
 
@@ -978,9 +980,10 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
             let delay = 1000;
             let success = false;
             
+            let modelIdx = 0;
             for (let i = 0; i < 5; i++) {
                 try {
-                    const res = await fetch(fetchUrl, {
+                    const res = await fetch(modelUrls[modelIdx], {
                         method: "POST", headers: {"Content-Type":"application/json"},
                         body: JSON.stringify({ 
                             contents: [{ parts: parts }], 
@@ -1003,13 +1006,18 @@ SEHR WICHTIG FÜR DEN NAMEN (name):
                     });
                     if (!res.ok) {
                         const errData = await res.json().catch(()=>({}));
-                        throw new Error(errData.error?.message || "API Zugriff verweigert. Schlüssel prüfen!");
+                        // Modell nicht (mehr) verfuegbar -> sofort naechstes Modell probieren
+                        if (res.status === 404 && modelIdx < modelUrls.length - 1) { modelIdx++; continue; }
+                        const msg = errData.error?.message || "";
+                        if (res.status === 400 && /api key/i.test(msg)) throw Object.assign(new Error("API-Schlüssel ungültig oder abgelaufen. Bitte im Admin-Bereich einen neuen eintragen."), { fatal: true });
+                        if (res.status === 403) throw Object.assign(new Error("API-Schlüssel gesperrt oder ohne Zugriff (" + msg + ")"), { fatal: true });
+                        throw new Error(msg || "API Zugriff verweigert. Schlüssel prüfen!");
                     }
                     resultJson = await res.json();
                     success = true;
                     break;
                 } catch (err) {
-                    if (i === 4) throw err;
+                    if (i === 4 || err.fatal) throw err;
                     await new Promise(r => setTimeout(r, delay));
                     delay *= 2;
                 }
